@@ -15,7 +15,6 @@
   try{
    const {data:{user}}=await sb.auth.getUser();
    if(!user){me=null;return}
-   const emailNorm=String(user.email||'').trim().toLowerCase();
    let role=null;
    try{role=await rpc('current_role_name')}catch(e){console.warn('Could not query current role',e)}
    if(!role){
@@ -27,14 +26,6 @@
    if(!role){
     if(user.app_metadata?.role)role=user.app_metadata.role;
     else if(user.user_metadata?.role)role=user.user_metadata.role;
-   }
-   if(emailNorm==='tanvi.d.yatradham@gmail.com'||user.user_metadata?.is_admin){
-    const needsDbAdmin=role!=='admin';
-    role='admin';
-    if(needsDbAdmin){
-     try{await rpc('claim_initial_admin')}catch{}
-     try{await sb.from('user_roles').upsert({user_id:user.id,role:'admin'},{onConflict:'user_id,role'})}catch{}
-    }
    }
    let username=user.user_metadata?.username||user.email?.split('@')[0]||user.email;
    try{
@@ -51,7 +42,7 @@
  const button=(name,id)=>`<button class="b s" data-cloud="${id}">${name}</button>`;
 
  function render(){
-  $('#cloud-status').textContent=me?(me.role?`${me.username} · ${me.role} · manual sync`:`${me.username} · awaiting access`):'Not signed in';
+  $('#cloud-status').textContent=me?`${me.username}${me.role==='admin'?' · admin':''} · manual sync`:'Not signed in';
   if(typeof paintTog==='function')paintTog();
   if(recovering){dlg.innerHTML=`<h3>Choose a new password</h3><form id="pwform"><label>New password<input name="password" type="password" minlength="12" required autocomplete="new-password"></label><button class="b p">Save password</button></form>`;return}
   if(!me){
@@ -59,13 +50,12 @@
     dlg.innerHTML=`<h3>Confirm your email</h3><p class="muted">Enter the 6-digit confirmation code sent to <b>${esc(pendingEmail)}</b> to complete sign-up and sign in immediately.</p><form id="otpform"><label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required></label><label>Confirmation code (OTP)<input name="token" type="text" placeholder="e.g. 123456" pattern="[0-9]{6}" required autocomplete="one-time-code" autofocus></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Verify & Sign in</button> ${button('Resend code','resend-otp')} ${button('Back to sign in','m-signin')} ${button('Close','close')}</div></form>`;return}
    const up=mode==='signup';
    dlg.innerHTML=`<h3>${up?'Create your team account':mode==='reset'?'Reset password':'Sign in to team workspace'}</h3><p class="muted">${up?'The very first account becomes the admin. Later accounts need an admin to grant a role.':mode==='reset'?'We will email you a link to set a new password. Existing team members moving from the old server should use this the first time.':'Cloud access is separate from drafts stored in this browser.'}</p><form id="authform">${up?'<label>Display name<input name="username" required maxlength="80"></label>':''}<label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required autocomplete="email"></label>${mode==='reset'?'':`<label>Password<input name="password" type="password" ${up?'minlength="12"':''} required autocomplete="${up?'new-password':'current-password'}"></label>`}<div class="row" style="margin-top:12px"><button class="b p">${up?'Create account':mode==='reset'?'Send reset link':'Sign in'}</button> ${button('Close','close')}</div></form><p>${mode!=='signin'?button('Back to sign in','m-signin'):button('Create account','m-signup')+' '+button('Forgot / first-time password','m-reset')+' '+button('Have an OTP code?','m-otp')}</p>`;return}
-  if(!me.role){
-   dlg.innerHTML=`<div class="row"><h3>Team workspace</h3>${button('Close','close')}</div><p>Signed in as <b>${esc(me.email)}</b>. An admin needs to grant you access before you can use cloud documents.</p><div class="row">${button('Claim initial admin access','claim-admin')} ${button('Refresh status','refresh-me')} ${button('Sign out','logout')}</div>`;return}
+
   if(mode==='createuser'){
    dlg.innerHTML=`<div class="row"><h3>Create team user</h3>${button('Back to workspace','m-team')}</div><p class="muted">Add a new user to the team workspace and assign their role immediately.</p><form id="createuserform"><label>Email<input name="email" type="email" placeholder="colleague@example.com" required autocomplete="off"></label><label>Display name<input name="username" placeholder="Full name or nickname" required minlength="2" maxlength="80"></label><label>Temporary password (at least 12 characters)<input name="password" type="password" minlength="12" placeholder="At least 12 characters" required autocomplete="new-password"></label><label>Role<select name="role" required><option value="viewer">Viewer (view cloud documents & templates)</option><option value="editor" selected>Editor (save documents, AI grammar, share links)</option><option value="admin">Admin (full access, user & master data management)</option></select></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Create user</button> ${button('Cancel','m-team')}</div></form>`;return}
   if(mode==='grantrole'){
    dlg.innerHTML=`<div class="row"><h3>Grant or change user role</h3>${button('Back to workspace','m-team')}</div><p class="muted">Assign or update the role for an existing account registered with team email.</p><form id="grantroleform"><label>User email<input name="email" type="email" placeholder="colleague@example.com" required autocomplete="off"></label><label>Role<select name="role" required><option value="viewer">Viewer</option><option value="editor" selected>Editor</option><option value="admin">Admin</option></select></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Grant role</button> ${button('Cancel','m-team')}</div></form>`;return}
-  dlg.innerHTML=`<div class="row"><h3>Team workspace</h3>${button('Close','close')}</div><p class="muted">${esc(me.username)} (${esc(me.role)}). Cloud saves are manual. Loading a document replaces its local copy. Cloud shares are read-only snapshots and expire after 7 days.</p><div class="row">${me.role!=='viewer'?button('Save current document to cloud','save')+button('Create share link','share')+button('AI grammar','ai')+button('Send summary email','email'):''}${button('Refresh cloud documents','list')} ${me.role==='admin'?button('Create user','user')+button('Grant role','grant')+button('Audit log','audit')+button('Manage shares','shares')+button('Master data','masters'):''}${button('Sign out','logout')}</div><div id="cloud-list" class="cloud-list"><p class="muted">Select Refresh cloud documents to see the shared library.</p></div>`;
+  dlg.innerHTML=`<div class="row"><h3>Team workspace</h3>${button('Close','close')}</div><p class="muted">${esc(me.username)}${me.role==='admin'?' (admin)':''}. Cloud saves are manual. Loading a document replaces its local copy. Cloud shares are read-only snapshots and expire after 7 days.</p><div class="row">${button('Save current document to cloud','save')+button('Create share link','share')+button('AI grammar','ai')+button('Send summary email','email')}${button('Refresh cloud documents','list')} ${me.role==='admin'?button('Create user','user')+button('Grant role','grant')+button('Audit log','audit')+button('Manage shares','shares')+button('Master data','masters'):''}${button('Sign out','logout')}</div><div id="cloud-list" class="cloud-list"><p class="muted">Select Refresh cloud documents to see the shared library.</p></div>`;
  }
 
  async function list(){
@@ -247,14 +237,13 @@
     }catch(rpcErr){
      console.warn('claim_initial_admin RPC failed:',rpcErr);
     }
-    const emailNorm=String(me?.email||'').trim().toLowerCase();
     if(!claimed&&me?.id){
      try{
       chk(await sb.from('user_roles').upsert({user_id:me.id,role:'admin'},{onConflict:'user_id,role'}));
       claimed=true;
      }catch{}
     }
-    if(claimed||emailNorm==='tanvi.d.yatradham@gmail.com'){
+    if(claimed){
      await loadMe();
      render();
      toast('Admin role claimed successfully!');
@@ -316,7 +305,7 @@
  let gmode=+(localStorage.getItem('yd-auto-grammar2')??2);if(!(gmode>=0&&gmode<=2))gmode=0;let auto=gmode>0;const checked=new WeakMap();const cache=new Map();
  const tog=document.createElement('button');tog.className='b s';panel.append(tog);
  const LBL=['Off','Suggest','Auto-fix'];
- const paintTog=()=>{tog.textContent='Auto grammar: '+LBL[gmode];tog.style.display=me&&(me.role==='admin'||me.role==='editor')?'':'none'};
+ const paintTog=()=>{tog.textContent='Auto grammar: '+LBL[gmode];tog.style.display=''};
  tog.onclick=()=>{gmode=(gmode+1)%3;auto=gmode>0;localStorage.setItem('yd-auto-grammar2',String(gmode));paintTog();toast(['Auto grammar off.','Suggest mode: corrections are shown when you leave a box.','Auto-fix mode: corrections are applied automatically when you leave a box (Undo available).'][gmode])};
  paintTog();
 
@@ -335,7 +324,7 @@
   const makeBox=()=>{const target=el.isConnected?el:(document.querySelector(`#sheet [data-e="${CSS.escape(key)}"]`)||document.querySelector(`#pane [data-p="${CSS.escape(key)}"]`)||el);const rc=target.getBoundingClientRect();const b=document.createElement('div');b.className='ag-box';b.style.cssText=`position:fixed;z-index:9999;left:${Math.max(8,rc.left)}px;top:${Math.max(8,Math.min(innerHeight-140,rc.bottom+4))}px;max-width:${Math.max(260,rc.width)}px;color:#222;box-shadow:0 4px 14px rgba(0,0,0,.2);padding:8px;border:1px solid #c9a227;background:#fff8e1;border-radius:7px;font:13px system-ui;white-space:pre-wrap`;document.body.append(b);return b};
   const lf=localFix(text);const spellingChanged=lf!==text;
   if(spellingChanged){write(lf);checked.set(el,lf);text=lf}
-  const aiOk=auto&&me&&(me.role==='admin'||me.role==='editor');
+  const aiOk=auto&&!!me;
   if(!aiOk||text.length<8){
    if(spellingChanged){const box=makeBox();box.textContent='✓ Corrected: '+text;setTimeout(()=>box.remove(),2500)}
    return;

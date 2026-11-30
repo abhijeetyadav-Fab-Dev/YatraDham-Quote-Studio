@@ -62,17 +62,7 @@ export async function authenticate(request: Request) {
     try {
       const { data: ur } = await supabase.from("user_roles").select("role").eq("user_id", userId).maybeSingle();
       if (ur?.role) role = ur.role;
-    } catch { /* fallback to email check */ }
-  }
-
-  if (!role) {
-    try {
-      const { data: userData } = await supabase.auth.getUser(token);
-      const email = userData?.user?.email?.toLowerCase();
-      if (email === "tanvi.d.yatradham@gmail.com") {
-        role = "admin";
-      }
-    } catch { /* ignore */ }
+    } catch { /* fallback to metadata */ }
   }
 
   return { supabase, userId, role };
