@@ -47,7 +47,7 @@
   if(recovering){dlg.innerHTML=`<h3>Choose a new password</h3><form id="pwform"><label>New password<input name="password" type="password" minlength="12" required autocomplete="new-password"></label><button class="b p">Save password</button></form>`;return}
   if(!me){
    if(mode==='otp'){
-    dlg.innerHTML=`<h3>Confirm your email</h3><p class="muted">Enter the 6-digit confirmation code sent to <b>${esc(pendingEmail)}</b> to complete sign-up and sign in immediately.</p><form id="otpform"><label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required></label><label>Confirmation code (OTP)<input name="token" type="text" placeholder="e.g. 123456" pattern="[0-9]{6}" required autocomplete="one-time-code" autofocus></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Verify & Sign in</button> ${button('Resend code','resend-otp')} ${button('Back to sign in','m-signin')} ${button('Close','close')}</div></form>`;return}
+    dlg.innerHTML=`<h3>Confirm your email</h3><p class="muted">Check your inbox and spam folder for the confirmation email sent to <b>${esc(pendingEmail)}</b>. If it contains a 6-digit code, enter it below; if it contains a confirmation link, click the link to sign in automatically.</p><form id="otpform"><label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required></label><label>Confirmation code (OTP)<input name="token" type="text" placeholder="e.g. 123456" pattern="[0-9]{6}" required autocomplete="one-time-code" autofocus></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Verify & Sign in</button> ${button('Resend code','resend-otp')} ${button('Back to sign in','m-signin')} ${button('Close','close')}</div></form>`;return}
    const up=mode==='signup';
    dlg.innerHTML=`<h3>${up?'Create your team account':mode==='reset'?'Reset password':'Sign in to team workspace'}</h3><p class="muted">${up?'The very first account becomes the admin. Later accounts need an admin to grant a role.':mode==='reset'?'We will email you a link to set a new password. Existing team members moving from the old server should use this the first time.':'Cloud access is separate from drafts stored in this browser.'}</p><form id="authform">${up?'<label>Display name<input name="username" required maxlength="80"></label>':''}<label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required autocomplete="email"></label>${mode==='reset'?'':`<label>Password<input name="password" type="password" ${up?'minlength="12"':''} required autocomplete="${up?'new-password':'current-password'}"></label>`}<div class="row" style="margin-top:12px"><button class="b p">${up?'Create account':mode==='reset'?'Send reset link':'Sign in'}</button> ${button('Close','close')}</div></form><p>${mode!=='signin'?button('Back to sign in','m-signin'):button('Create account','m-signup')+' '+button('Forgot / first-time password','m-reset')+' '+button('Have an OTP code?','m-otp')}</p>`;return}
 
@@ -199,11 +199,16 @@
      await loadMe();
      render();
      toast('Welcome! Account created.');
+    }else if(d.user&&Array.isArray(d.user.identities)&&d.user.identities.length===0){
+     pendingEmail=email;
+     mode='signin';
+     render();
+     alert('An account with this email already exists. Please sign in or use "Forgot / first-time password" to reset your password.');
     }else{
      pendingEmail=email;
      mode='otp';
      render();
-     toast('Confirmation code sent! Enter the 6-digit code below.');
+     toast('Confirmation email sent! Check your inbox/spam for a 6-digit code or confirmation link.');
     }
    }else{
     chk(await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/studio.html'}));
