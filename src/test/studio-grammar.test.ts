@@ -28,4 +28,25 @@ describe('instant travel spelling corrections', () => {
     expect(localFix('Sightseeng enroute with the the driver perperson')).toBe('Sightseeing en route with the driver per person');
     expect(localFix('Conferm quotaton for 4 passangers on 12/12/2026!')).toBe('Confirm quotation for 4 passengers on 12/12/2026!');
   });
+  it('corrects short 3-5 letter itinerary typos (Hav, Dwark, Tmple, Sudma, hotl)', () => {
+    const input = [
+      'Hav an early breakfast and check-out of the hotel.',
+      'Drive from Ahmedabad to Dwarka (approximately 8–9 hours).',
+      'Take refreshment and lunch breaks en route.',
+      'Arrive in Dwark and check-in at the hotel.',
+      'In the evening, visit Dwarkadhish Tmple for darshan.',
+      'Explore Gomti Ghat and Sudma Setu.',
+      'Return to the hotl.',
+    ].join('\n');
+    const expected = [
+      'Have an early breakfast and check-out of the hotel.',
+      'Drive from Ahmedabad to Dwarka (approximately 8–9 hours).',
+      'Take refreshment and lunch breaks en route.',
+      'Arrive in Dwarka and check-in at the hotel.',
+      'In the evening, visit Dwarkadhish Temple for darshan.',
+      'Explore Gomti Ghat and Sudama Setu.',
+      'Return to the hotel.',
+    ].join('\n');
+    expect(localFix(input)).toBe(expected);
+  });
 });

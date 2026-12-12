@@ -319,6 +319,25 @@ const FIX = {
   temprature: 'temperature',
   temle: 'temple',
   templ: 'temple',
+  tmple: 'temple',
+  hav: 'have',
+  hotl: 'hotel',
+  hote: 'hotel',
+  dwark: 'Dwarka',
+  sudma: 'Sudama',
+  gomt: 'Gomti',
+  brkfst: 'breakfast',
+  lunc: 'lunch',
+  dinnr: 'dinner',
+  evning: 'evening',
+  eveng: 'evening',
+  mornng: 'morning',
+  morng: 'morning',
+  ariv: 'arrive',
+  arive: 'arrive',
+  driv: 'drive',
+  chek: 'check',
+  retrn: 'return',
   throug: 'through',
   thruogh: 'through',
   tikcet: 'ticket',
@@ -381,9 +400,26 @@ const CANONICAL = [
   'Dholavira', 'Saputara', 'accommodation', 'sightseeing', 'itinerary', 'cancellation',
   'breakfast', 'quotation', 'confirmation', 'destination', 'departure', 'passenger',
   'complimentary', 'transportation', 'refreshment', 'reservation', 'restaurant',
-  'pilgrimage', 'guaranteed', 'immediately'
+  'pilgrimage', 'guaranteed', 'immediately', 'Dwarkadhish', 'Sudama', 'Gomti', 'Temple',
+  'hotel', 'evening', 'morning', 'arrive', 'explore', 'return', 'approximately',
+  'breakfast', 'refreshment', 'breaks', 'route', 'visit', 'darshan'
 ];
 const CANON_SET = new Set(CANONICAL.map(w => w.toLowerCase()));
+const SAFE_WORDS = new Set([
+  'have', 'from', 'with', 'your', 'that', 'this', 'they', 'them', 'then', 'than', 'when',
+  'what', 'were', 'will', 'been', 'more', 'most', 'some', 'many', 'such', 'only', 'also',
+  'very', 'good', 'best', 'next', 'last', 'each', 'both', 'take', 'make', 'give', 'time',
+  'date', 'plan', 'trip', 'tour', 'stay', 'room', 'meal', 'food', 'lunch', 'dinner',
+  'night', 'days', 'city', 'lake', 'fort', 'gate', 'park', 'hill', 'road', 'area', 'near',
+  'back', 'here', 'there', 'their', 'where', 'which', 'after', 'first', 'local', 'place',
+  'guide', 'train', 'plane', 'taxi', 'water', 'route', 'ghat', 'setu', 'dham', 'yatra',
+  'puja', 'aarti', 'arti', 'tirth', 'kund', 'form', 'work', 'word', 'walk', 'talk', 'call',
+  'hall', 'mall', 'well', 'part', 'past', 'fast', 'east', 'west', 'rest', 'cost', 'lost',
+  'post', 'just', 'must', 'hard', 'card', 'care', 'here', 'home', 'come', 'hope', 'note',
+  'case', 'base', 'safe', 'cafe', 'save', 'line', 'fine', 'life', 'like', 'side', 'ride',
+  'wide', 'five', 'live', 'love', 'move', 'over', 'even', 'open', 'item', 'idea', 'away',
+  'play', 'early', 'hour', 'hours', 'drive', 'check', 'break'
+]);
 
 function osa(a, b) {
   const m = a.length, n = b.length;
@@ -404,7 +440,7 @@ function osa(a, b) {
 }
 
 function fuzzyMatch(wl) {
-  if (wl.length < 6 || CANON_SET.has(wl)) return null;
+  if (wl.length < 4 || CANON_SET.has(wl) || SAFE_WORDS.has(wl)) return null;
   const maxD = wl.length >= 8 ? 2 : 1;
   let best = null, bestD = maxD + 1, tied = false;
   for (const c of CANONICAL) {
