@@ -334,6 +334,10 @@ export type Database = {
     }
     Functions: {
       actor_name: { Args: never; Returns: string }
+      admin_grant_role: {
+        Args: { _email: string; _role: Database["public"]["Enums"]["app_role"] }
+        Returns: undefined
+      }
       create_share: { Args: { _id: string }; Returns: Json }
       current_role_name: { Args: never; Returns: string }
       get_share: { Args: { _token: string }; Returns: Json }

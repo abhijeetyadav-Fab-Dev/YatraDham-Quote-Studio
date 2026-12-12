@@ -67,14 +67,19 @@ alter table public.audit_log enable row level security;
 
 -- 3. Core Role Functions
 create or replace function public.has_role(_user_id uuid, _role public.app_role)
-returns boolean language sql stable security definer set search_path = public, auth as $$
-  select exists(
-    select 1 from public.user_roles where user_id = _user_id and role = _role
-  ) or (
-    _role = 'admin' and exists(
-      select 1 from auth.users where id = _user_id and lower(email) = 'tanvi.d.yatradham@gmail.com'
-    )
-  );
+returns boolean language plpgsql stable security definer set search_path = public, auth as $$
+declare
+  _caller uuid := auth.uid();
+  _caller_is_admin boolean := false;
+begin
+  if _caller is null then return false; end if;
+  if _user_id is distinct from _caller then
+    select exists(select 1 from public.user_roles where user_id = _caller and role = 'admin')
+      into _caller_is_admin;
+    if not _caller_is_admin then raise exception 'Not authorized to inspect another account role.'; end if;
+  end if;
+  return exists(select 1 from public.user_roles where user_id = _user_id and role = _role);
+end;
 $$;
 
 create or replace function public.current_role_name()
@@ -139,6 +144,20 @@ end $$;
 -- 5. Share Links Functions
 create extension if not exists pgcrypto with schema extensions;
 
+create or replace function public.share_snapshot(_body jsonb)
+returns jsonb language sql immutable set search_path = pg_catalog, public as $$
+  select jsonb_strip_nulls(jsonb_build_object(
+    'id', _body->'id', 'no', _body->'no', 'type', _body->'type', 'cust', _body->'cust',
+    'pkg', _body->'pkg', 'route', _body->'route', 'dur', _body->'dur',
+    'start', _body->'start', 'end', _body->'end', 'valid', _body->'valid',
+    'pax', _body->'pax', 'pp', _body->'pp', 'ppNote', _body->'ppNote',
+    'gst', _body->'gst', 'tcs', _body->'tcs', 'disc', _body->'disc', 'svc', _body->'svc',
+    'days', _body->'days', 'stays', _body->'stays', 'inc', _body->'inc', 'exc', _body->'exc',
+    'extraServices', _body->'extraServices', 'can', _body->'can', 'notes', _body->'notes', 'pay', _body->'pay'
+  ));
+$$;
+revoke all on function public.share_snapshot(jsonb) from public, anon, authenticated;
+
 create or replace function public.create_share(_id text)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
 declare _body jsonb; _token text; _exp timestamptz := now() + interval '7 days';
@@ -148,7 +167,7 @@ begin
   end if;
   select body into _body from public.documents where id = _id;
   if _body is null then raise exception 'Save the document to cloud first.'; end if;
-  
+  _body := public.share_snapshot(_body);
   _token := translate(encode(extensions.gen_random_bytes(32), 'base64'), '+/=', '-_');
   insert into public.shares(token_hash, body, expires_at, created_by)
     values(encode(extensions.digest(_token, 'sha256'), 'hex'), _body, _exp, public.actor_name());
@@ -179,10 +198,9 @@ end $$;
 
 create or replace function public.get_share(_token text)
 returns jsonb language sql stable security definer set search_path = public, extensions as $$
-  select body from public.shares
-  where token_hash = encode(extensions.digest(_token, 'sha256'), 'hex')
-    and expires_at > now()
-    and not revoked
+  select public.share_snapshot(s.body) from public.shares s
+  where s.token_hash = encode(extensions.digest(_token, 'sha256'), 'hex')
+    and s.expires_at > now() and not s.revoked
 $$;
 
 -- 6. Admin User Management & Bootstrap
@@ -199,25 +217,8 @@ begin
     values(public.actor_name(), 'user.role', _email || ' -> ' || _role);
 end $$;
 
-create or replace function public.claim_initial_admin()
-returns boolean language plpgsql security definer set search_path = public, auth as $$
-declare
-  _caller uuid := auth.uid();
-  _caller_email text;
-begin
-  if _caller is null then raise exception 'Sign in required.'; end if;
-  select lower(email) into _caller_email from auth.users where id = _caller;
-  if not exists(select 1 from public.user_roles where role = 'admin')
-     or _caller_email = 'tanvi.d.yatradham@gmail.com'
-  then
-    delete from public.user_roles where user_id = _caller;
-    insert into public.user_roles(user_id, role) values(_caller, 'admin');
-    insert into public.audit_log(actor, action, detail)
-      values(public.actor_name(), 'bootstrap', 'Claimed admin role for ' || coalesce(_caller_email, _caller::text));
-    return true;
-  end if;
-  return false;
-end $$;
+-- Initial admin privileges are assigned manually by a trusted operator; self-claim is disabled.
+drop function if exists public.claim_initial_admin();
 
 create or replace function public.admin_list_users()
 returns table(user_id uuid, email text, username text, role text, created_at timestamptz)
@@ -240,10 +241,6 @@ begin
   insert into public.profiles(id, username, legacy_username)
     values(new.id, coalesce(new.raw_user_meta_data->>'username', new.email), new.raw_app_meta_data->>'legacy_username')
     on conflict do nothing;
-  if not exists(select 1 from public.user_roles where role = 'admin') then
-    insert into public.user_roles(user_id, role) values(new.id, 'admin');
-    insert into public.audit_log(actor, action, detail) values(coalesce(new.email, '?'), 'bootstrap', 'Initial admin created');
-  end if;
   return new;
 end $$;
 
@@ -252,18 +249,8 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
-create or replace function public.handle_auto_confirm_user()
-returns trigger language plpgsql security definer as $$
-begin
-  if new.email_confirmed_at is null then new.email_confirmed_at := now(); end if;
-  if new.confirmed_at is null then new.confirmed_at := now(); end if;
-  return new;
-end $$;
-
 drop trigger if exists on_auth_user_auto_confirm on auth.users;
-create trigger on_auth_user_auto_confirm
-  before insert on auth.users
-  for each row execute function public.handle_auto_confirm_user();
+drop function if exists public.handle_auto_confirm_user();
 
 -- 8. Policies
 drop policy if exists "own roles or admin" on public.user_roles;
@@ -384,22 +371,10 @@ grant execute on function
   public.create_share(text),
   public.list_shares(),
   public.revoke_share(text),
-  public.claim_initial_admin(),
   public.admin_grant_role(text, public.app_role),
   public.admin_list_users()
 to authenticated;
 
 grant execute on function public.get_share(text) to anon, authenticated;
 
--- 9. Auto-assign admin to designated organization admins if already registered
-do $$
-declare _tanvi_id uuid;
-begin
-  select id into _tanvi_id from auth.users where lower(email) = 'tanvi.d.yatradham@gmail.com';
-  if _tanvi_id is not null then
-    delete from public.user_roles where user_id = _tanvi_id;
-    insert into public.user_roles(user_id, role) values(_tanvi_id, 'admin');
-    insert into public.profiles(id, username) values(_tanvi_id, 'Tanvi')
-      on conflict (id) do update set username = 'Tanvi';
-  end if;
-end $$;
+-- Initial admin provisioning is a trusted, one-time SQL operation; see SECURITY_OPERATIONS.md.

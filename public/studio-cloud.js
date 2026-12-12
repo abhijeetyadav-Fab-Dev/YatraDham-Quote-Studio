@@ -1,6 +1,7 @@
 /* Team workspace backed by Lovable Cloud. Cloud saves are explicit; local drafts are not uploaded automatically. */
 (async()=>{
- const SB_URL='https://rhviutmbiurgejvoxitp.supabase.co', SB_KEY='sb_publishable_hOgX3byjYpF5ntglxVyGJA_BYtm7TeQ';
+ const {SUPABASE_URL:SB_URL,SUPABASE_PUBLISHABLE_KEY:SB_KEY}=await import('/studio-config.js');
+ if(!SB_URL||!SB_KEY)throw Error('Supabase public configuration is missing.');
  const panel=document.createElement('div');panel.id='cloudbar';panel.style.cssText='padding:8px 12px;background:#4b1731;color:white;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:13px system-ui';panel.innerHTML='<strong>Team workspace</strong><span id="cloud-status">Checking sign-in…</span><button id="cloud-open" class="b s">Open workspace</button>';document.body.prepend(panel);
  const st=document.createElement('style');st.textContent='@media print{#cloudbar,#cloud-dialog{display:none!important}} #cloud-dialog{max-width:720px;max-height:85vh;overflow:auto} #cloud-dialog h3{color:#721c45} #cloud-dialog .cloud-list{max-height:45vh;overflow:auto} #cloud-dialog form label{display:block;margin:6px 0}';document.head.append(st);
  const dlg=document.createElement('dialog');dlg.id='cloud-dialog';document.body.append(dlg);
@@ -9,7 +10,7 @@
  let me=null, versions={}, mode='signin', recovering=false, records=[], pendingEmail='';
  const chk=({data,error})=>{if(error)throw Error(error.message);return data};
  const rpc=async(fn,args)=>chk(await sb.rpc(fn,args));
- const api=async(path,data)=>{const {data:{session}}=await sb.auth.getSession();const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?.access_token||'')},body:JSON.stringify(data)});const ct=r.headers.get('content-type')||'';if(!ct.includes('application/json')){throw Error(r.status===200?'API endpoint not found (static fallback)':`Request failed (${r.status})`)}let j={};try{j=await r.json()}catch{throw Error('Invalid JSON response from server')}if(!r.ok)throw Error(j.error||`Request failed (${r.status})`);return j};
+ const api=async(path,data)=>{const {data:{session}}=await sb.auth.getSession();const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?.access_token||'')},body:JSON.stringify(data)});const ct=r.headers.get('content-type')||'';if(!ct.includes('application/json')){throw Error(r.status===200?'API endpoint not found (static fallback)':`Request failed (${r.status})`)}let j={};try{j=await r.json()}catch{throw Error('Invalid JSON response from server')}if(!r.ok){const e=Error(j.error||`Request failed (${r.status})`);e.fallbackToClient=Boolean(j.fallbackToClient);throw e}return j};
  
  async function loadMe(){
   try{
@@ -23,10 +24,8 @@
      if(ur?.role)role=ur.role;
     }catch{}
    }
-   if(!role){
-    if(user.app_metadata?.role)role=user.app_metadata.role;
-    else if(user.user_metadata?.role)role=user.user_metadata.role;
-   }
+   // Only the server-managed user_roles table is authoritative. Never trust
+   // user-editable user_metadata for app permissions.
    let username=user.user_metadata?.username||user.email?.split('@')[0]||user.email;
    try{
     const prof=(await sb.from('profiles').select('username').eq('id',user.id).maybeSingle()).data;
@@ -49,30 +48,41 @@
    if(mode==='otp'){
     dlg.innerHTML=`<h3>Confirm your email</h3><p class="muted">Check your inbox and spam folder for the confirmation email sent to <b>${esc(pendingEmail)}</b>. If it contains a 6-digit code, enter it below; if it contains a confirmation link, click the link to sign in automatically.</p><form id="otpform"><label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required></label><label>Confirmation code (OTP)<input name="token" type="text" placeholder="e.g. 123456" pattern="[0-9]{6}" required autocomplete="one-time-code" autofocus></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Verify & Sign in</button> ${button('Resend code','resend-otp')} ${button('Back to sign in','m-signin')} ${button('Close','close')}</div></form>`;return}
    const up=mode==='signup';
-   dlg.innerHTML=`<h3>${up?'Create your team account':mode==='reset'?'Reset password':'Sign in to team workspace'}</h3><p class="muted">${up?'The very first account becomes the admin. Later accounts need an admin to grant a role.':mode==='reset'?'We will email you a link to set a new password. Existing team members moving from the old server should use this the first time.':'Cloud access is separate from drafts stored in this browser.'}</p><form id="authform">${up?'<label>Display name<input name="username" required maxlength="80"></label>':''}<label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required autocomplete="email"></label>${mode==='reset'?'':`<label>Password<input name="password" type="password" ${up?'minlength="12"':''} required autocomplete="${up?'new-password':'current-password'}"></label>`}<div class="row" style="margin-top:12px"><button class="b p">${up?'Create account':mode==='reset'?'Send reset link':'Sign in'}</button> ${button('Close','close')}</div></form><p>${mode!=='signin'?button('Back to sign in','m-signin'):button('Create account','m-signup')+' '+button('Forgot / first-time password','m-reset')+' '+button('Have an OTP code?','m-otp')}</p>`;return}
+   dlg.innerHTML=`<h3>${up?'Create your team account':mode==='reset'?'Reset password':'Sign in to team workspace'}</h3><p class="muted">${up?'If email confirmation is enabled, verify your email; then ask an administrator to grant your team role. The initial administrator is provisioned by the project owner.':mode==='reset'?'We will email you a link to set a new password. Existing team members moving from the old server should use this the first time.':'Cloud access is separate from drafts stored in this browser.'}</p><form id="authform">${up?'<label>Display name<input name="username" required maxlength="80"></label>':''}<label>Email<input name="email" type="email" value="${esc(pendingEmail)}" required autocomplete="email"></label>${mode==='reset'?'':`<label>Password<input name="password" type="password" ${up?'minlength="12"':''} required autocomplete="${up?'new-password':'current-password'}"></label>`}<div class="row" style="margin-top:12px"><button class="b p">${up?'Create account':mode==='reset'?'Send reset link':'Sign in'}</button> ${button('Close','close')}</div></form><p>${mode!=='signin'?button('Back to sign in','m-signin'):button('Create account','m-signup')+' '+button('Forgot / first-time password','m-reset')+' '+button('Have an OTP code?','m-otp')}</p>`;return}
+
+  if(!me.role){
+   dlg.innerHTML=`<h3>Account awaiting access</h3><p class="muted">Your email is confirmed, but an administrator has not assigned a team role yet. Contact the project owner or an existing administrator. Local drafts remain in this browser.</p><div class="row">${button('Sign out','logout')} ${button('Close','close')}</div>`;
+   return;
+  }
 
   if(mode==='createuser'){
-   dlg.innerHTML=`<div class="row"><h3>Create team user</h3>${button('Back to workspace','m-team')}</div><p class="muted">Add a new user to the team workspace and assign their role immediately.</p><form id="createuserform"><label>Email<input name="email" type="email" placeholder="colleague@example.com" required autocomplete="off"></label><label>Display name<input name="username" placeholder="Full name or nickname" required minlength="2" maxlength="80"></label><label>Temporary password (at least 12 characters)<input name="password" type="password" minlength="12" placeholder="At least 12 characters" required autocomplete="new-password"></label><label>Role<select name="role" required><option value="viewer">Viewer (view cloud documents & templates)</option><option value="editor" selected>Editor (save documents, AI grammar, share links)</option><option value="admin">Admin (full access, user & master data management)</option></select></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Create user</button> ${button('Cancel','m-team')}</div></form>`;return}
+   dlg.innerHTML=`<div class="row"><h3>Create team user</h3>${button('Back to workspace','m-team')}</div><p class="muted">Create the account, assign its role, and require email confirmation before the user can sign in.</p><form id="createuserform"><label>Email<input name="email" type="email" placeholder="colleague@example.com" required autocomplete="off"></label><label>Display name<input name="username" placeholder="Full name or nickname" required minlength="2" maxlength="80"></label><label>Temporary password (at least 12 characters)<input name="password" type="password" minlength="12" placeholder="At least 12 characters" required autocomplete="new-password"></label><label>Role<select name="role" required><option value="viewer">Viewer (view cloud documents & templates)</option><option value="editor" selected>Editor (save documents, AI grammar, share links)</option><option value="admin">Admin (full access, user & master data management)</option></select></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Create user</button> ${button('Cancel','m-team')}</div></form>`;return}
   if(mode==='grantrole'){
    dlg.innerHTML=`<div class="row"><h3>Grant or change user role</h3>${button('Back to workspace','m-team')}</div><p class="muted">Assign or update the role for an existing account registered with team email.</p><form id="grantroleform"><label>User email<input name="email" type="email" placeholder="colleague@example.com" required autocomplete="off"></label><label>Role<select name="role" required><option value="viewer">Viewer</option><option value="editor" selected>Editor</option><option value="admin">Admin</option></select></label><div class="row" style="margin-top:12px"><button class="b p" type="submit">Grant role</button> ${button('Cancel','m-team')}</div></form>`;return}
   dlg.innerHTML=`<div class="row"><h3>Team workspace</h3>${button('Close','close')}</div><p class="muted">${esc(me.username)}${me.role==='admin'?' (admin)':''}. Cloud saves are manual. Loading a document replaces its local copy. Cloud shares are read-only snapshots and expire after 7 days.</p><div class="row">${button('Save current document to cloud','save')+button('Create share link','share')+button('AI grammar','ai')+button('Send summary email','email')}${button('Refresh cloud documents','list')} ${me.role==='admin'?button('Create user','user')+button('Grant role','grant')+button('Audit log','audit')+button('Manage shares','shares')+button('Master data','masters'):''}${button('Sign out','logout')}</div><div id="cloud-list" class="cloud-list"><p class="muted">Select Refresh cloud documents to see the shared library.</p></div>`;
  }
 
  async function list(){
-  let docs=[];
+  let docs=[],cloudReadSucceeded=false;
   try{
-   const res=(await sb.from('documents').select('id,body,version,updated_at,updated_by').order('updated_at',{ascending:false})).data;
-   if(Array.isArray(res))docs=res.map(r=>({id:r.id,document:r.body,version:r.version,updated_by:r.updated_by}));
+   const result=await sb.from('documents').select('id,body,version,updated_at,updated_by').order('updated_at',{ascending:false});
+   if(result.error)throw result.error;
+   if(Array.isArray(result.data)){
+    docs=result.data.map(r=>({id:r.id,document:r.body,version:r.version,updated_by:r.updated_by}));
+    cloudReadSucceeded=true;
+   }
   }catch(e){
    console.warn('Could not query documents table:',e);
   }
-  if(!docs.length){
-   try{
-    const localCloud=JSON.parse(localStorage.getItem('yd_cloud_docs')||'[]');
-    if(Array.isArray(localCloud)&&localCloud.length)docs=localCloud;
-   }catch{}
-  }
-  $('#cloud-list').innerHTML=docs.length?docs.map((x,i)=>`<div class="card"><b>${esc(x.document.cust||'No customer name')}</b> · ${esc(x.document.no||'')}<br><span class="muted">${esc(x.document.pkg||'')} · v${x.version} · ${esc(x.updated_by)}</span><br><button class="b s" data-cloud="load" data-index="${i}">Load into editor</button></div>`).join(''):'<p>No cloud documents yet.</p>';
+  try{
+   const localCloud=JSON.parse(localStorage.getItem('yd_cloud_docs')||'[]');
+   if(Array.isArray(localCloud)&&localCloud.length){
+    const cloudIds=new Set(docs.map(x=>x.id));
+    const legacy=localCloud.filter(x=>x&&!cloudIds.has(x.id)).map(x=>({...x,localOnly:true}));
+    docs=docs.concat(legacy);
+   }
+  }catch{}
+  $('#cloud-list').innerHTML=docs.length?docs.map((x,i)=>`<div class="card"><b>${esc(x.document.cust||'No customer name')}</b> · ${esc(x.document.no||'')}<br><span class="muted">${esc(x.document.pkg||'')} · v${x.version} · ${x.localOnly?'Local browser backup (not in cloud)':esc(x.updated_by)}</span><br><button class="b s" data-cloud="load" data-index="${i}">Load into editor</button></div>`).join(''):(cloudReadSucceeded?'<p>No cloud documents yet.</p>':'<p>Could not load cloud documents.</p>');
   return docs;
  }
  $('#cloud-open').onclick=()=>{render();dlg.showModal()};
@@ -112,30 +122,30 @@
     const password=String(f.get('password')||'');
     const role=String(f.get('role')||'viewer');
     if(password.length<12)throw Error('Password must be at least 12 characters.');
-    let created=false;
+    let created=false,useClientFallback=false;
     try{
      const res=await api('/api/public/users',{email,username,password,role});
-     if(res&&(res.ok||res.userId))created=true;
+     if(res?.fallbackToClient)useClientFallback=true;
+     else if(res&&(res.ok||res.userId))created=true;
+     else throw Error('User creation returned an unexpected server response.');
     }catch(apiErr){
-     console.warn('Server API unavailable, falling back to client-side auth & RPC:',apiErr);
+     if(apiErr?.fallbackToClient||apiErr?.message==='API endpoint not found (static fallback)')useClientFallback=true;
+     else throw apiErr;
     }
-    if(!created){
+    if(useClientFallback){
      const tempSb=createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-     const {data:signUpData,error:signUpErr}=await tempSb.auth.signUp({
+     const {error:signUpErr}=await tempSb.auth.signUp({
       email,password,options:{data:{username},emailRedirectTo:location.origin+'/studio.html'}
      });
      if(signUpErr)throw signUpErr;
      try{
       await rpc('admin_grant_role',{_email:email,_role:role});
-     }catch(rpcErr){
-      console.warn('admin_grant_role RPC failed:',rpcErr);
-      if(signUpData?.user?.id){
-       try{await sb.from('user_roles').upsert({user_id:signUpData.user.id,role},{onConflict:'user_id,role'})}catch{}
-      }
+     }catch{
+      throw Error('The account was created, but its role could not be assigned. Ask an administrator to grant access.');
      }
      try{await rpc('write_audit',{_action:'user.create',_detail:`${email} → ${role}`})}catch{}
     }
-    toast(`User ${email} created as ${role}.`);
+    toast(`User ${email} created as ${role}. If email confirmation is enabled, they must verify before signing in.`);
     mode='team';
     render();
     return;
@@ -151,19 +161,8 @@
      console.warn('Server API unavailable, falling back to RPC:',apiErr);
     }
     if(!granted){
-     try{
-      await rpc('admin_grant_role',{_email:email,_role:role});
-      granted=true;
-     }catch(rpcErr){
-      console.warn('admin_grant_role RPC failed:',rpcErr);
-      try{
-       const prof=(await sb.from('profiles').select('id').ilike('username',email).maybeSingle()).data;
-       if(prof?.id){
-        chk(await sb.from('user_roles').upsert({user_id:prof.id,role},{onConflict:'user_id,role'}));
-        granted=true;
-       }
-      }catch{}
-     }
+     await rpc('admin_grant_role',{_email:email,_role:role});
+     granted=true;
     }
     try{await rpc('write_audit',{_action:'user.role',_detail:`${email} → ${role}`})}catch{}
     toast(`Role ${role} granted to ${email}.`);
@@ -234,30 +233,6 @@
    }
    break;
   }
-  case 'claim-admin':{
-   try{
-    let claimed=false;
-    try{
-     claimed=await rpc('claim_initial_admin');
-    }catch(rpcErr){
-     console.warn('claim_initial_admin RPC failed:',rpcErr);
-    }
-    if(!claimed&&me?.id){
-     try{
-      chk(await sb.from('user_roles').upsert({user_id:me.id,role:'admin'},{onConflict:'user_id,role'}));
-      claimed=true;
-     }catch{}
-    }
-    if(claimed){
-     await loadMe();
-     render();
-     toast('Admin role claimed successfully!');
-    }else{
-     alert('An admin account already exists in the system. Please ask an administrator to grant you access.');
-    }
-   }catch(e){tell(e)}
-   break;
-  }
   case 'refresh-me':{
    await loadMe();
    render();
@@ -266,37 +241,19 @@
   }
   case 'logout':try{if(me?.role)await rpc('write_audit',{_action:'logout',_detail:'Sign out'})}catch{};await sb.auth.signOut();me=null;versions={};render();break;
   case 'list':records=await list();break;
-  case 'load':{const x=records[+t.dataset.index];if(!x)return;if(!confirm('Load this shared version into the local editor? Any local copy with the same ID will be replaced.'))return;commit();D=norm(x.document);docs[D.id]=D;versions[D.id]=x.version;save();fresh();tab='doc';all();dlg.close();toast('Cloud document loaded into local editor.');break}
+  case 'load':{const x=records[+t.dataset.index];if(!x)return;if(!confirm('Load this shared version into the local editor? Any local copy with the same ID will be replaced.'))return;commit();D=norm(x.document);docs[D.id]=D;versions[D.id]=x.localOnly?0:x.version;save();fresh();tab='doc';all();dlg.close();toast('Cloud document loaded into local editor.');break}
   case 'save':{
    flush();commit();save();
-   let v=null;
-   try{
-    v=await rpc('save_document',{_doc:D,_version:versions[D.id]||0});
-   }catch(rpcErr){
-    console.warn('save_document RPC failed, attempting direct table upsert:',rpcErr);
-    try{
-     const nextVer=(versions[D.id]||0)+1;
-     chk(await sb.from('documents').upsert({id:D.id,body:D,version:nextVer,updated_by:me.username,updated_at:new Date().toISOString()}));
-     v=nextVer;
-    }catch(tableErr){
-     console.warn('documents upsert failed, storing in local cloud backup:',tableErr);
-     const nextVer=(versions[D.id]||0)+1;
-     v=nextVer;
-     try{
-      const localCloud=JSON.parse(localStorage.getItem('yd_cloud_docs')||'[]');
-      const existingIdx=localCloud.findIndex(x=>x.id===D.id);
-      const entry={id:D.id,document:D,version:nextVer,updated_by:me.username,updated_at:new Date().toISOString()};
-      if(existingIdx>=0)localCloud[existingIdx]=entry;else localCloud.unshift(entry);
-      localStorage.setItem('yd_cloud_docs',JSON.stringify(localCloud));
-     }catch{}
-    }
-   }
-   if(v){versions[D.id]=v;toast('Saved to cloud, version '+v);records=await list()}
+   const v=await rpc('save_document',{_doc:D,_version:versions[D.id]||0});
+   if(!Number.isInteger(v)||v<1)throw Error('Cloud save returned an invalid version.');
+   versions[D.id]=v;
+   toast('Saved to cloud, version '+v);
+   records=await list();
    break;
   }
-  case 'share':{if(!versions[D.id])return alert('Save or load this document in the cloud first. The share uses the last cloud version.');if(!confirm('Create a link to the last saved cloud snapshot? Anyone with the link can view it for seven days.'))return;const r=await rpc('create_share',{_id:D.id});prompt('Copy this private link. It is shown only now:',location.origin+r.path);break}
+  case 'share':{if(typeof window.ydRequireReady!=='function'||!window.ydRequireReady('creating a customer share link'))return;if(!versions[D.id])return alert('Save or load this document in the cloud first. The share uses the last cloud version.');if(!confirm('Create a link to the last saved quote snapshot? Anyone with the link can view it for seven days. It includes the Additional notes and Payment policy fields as customer-facing text. Review those fields before sharing. Customer contact and bank details are excluded.'))return;const r=await rpc('create_share',{_id:D.id});prompt('Copy this private link. It is shown only now:',location.origin+r.path);break}
   case 'ai':{const text=prompt('Enter text to correct:');if(!text)return;let sug=null;try{const r=await api('/api/public/grammar',{text});if(typeof r?.suggestion==='string'&&r.suggestion.trim())sug=r.suggestion.trim()}catch(e){console.warn('AI grammar API error:',e)}if(!sug)sug=localFix(text);prompt('Review and copy the suggestion. It has not been applied:',sug);break}
-  case 'email':{const to=prompt('Recipient email:',D.email||'');if(!to)return;const body=prompt('Review the summary to send (no PDF is attached):',summary());if(!body)return;if(!confirm('Send this summary to '+to+'? No PDF is attached.'))return;try{await api('/api/public/email',{to,subject:`${D.type} ${D.no} – ${D.pkg}`,body});toast('Email sent to provider.')}catch(e){tell('Email service unavailable: '+(e.message||e))}break}
+  case 'email':{if(typeof window.ydRequireReady!=='function'||!window.ydRequireReady('sending an email'))return;const to=String(prompt('Recipient email:',D.email||'')||'').trim();if(!to)return;if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw Error('Enter a valid recipient email address.');const body=prompt('Review the summary to send (no PDF is attached):',summary());if(!body)return;if(!confirm('Send this summary to '+to+'? No PDF is attached.'))return;try{await api('/api/public/email',{to,subject:`${D.type} ${D.no} – ${D.pkg}`,body});toast('Email sent to provider.')}catch(e){tell('Email service unavailable: '+(e.message||e))}break}
   case 'user':{mode='createuser';render();break}
   case 'grant':{mode='grantrole';render();break}
   case 'audit':{const a=chk(await sb.from('audit_log').select('*').order('id',{ascending:false}).limit(100));$('#cloud-list').innerHTML='<h4>Recent audit events</h4>'+a.map(x=>`<div class="card">${esc(new Date(x.at).toLocaleString())} · ${esc(x.actor)} · ${esc(x.action)}<br>${esc(x.detail)}</div>`).join('');break}

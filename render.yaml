@@ -7,17 +7,47 @@ services:
     headers:
       - path: /studio.html
         name: Cache-Control
-        value: no-cache, no-store, must-revalidate
+        value: private, no-store, max-age=0, must-revalidate
+      - path: /share.html
+        name: Cache-Control
+        value: private, no-store, max-age=0, must-revalidate
+      - path: /s/*
+        name: Cache-Control
+        value: private, no-store, max-age=0, must-revalidate
       - path: /studio-cloud.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /studio-config.js
         name: Cache-Control
         value: no-cache, no-store, must-revalidate
       - path: /studio-grammar.js
         name: Cache-Control
         value: no-cache, no-store, must-revalidate
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains; preload
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' https://esm.sh; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://rhviutmbiurgejvoxitp.supabase.co"
     routes:
       - type: redirect
         source: /
         destination: /studio.html
+      - type: rewrite
+        source: /s/*
+        destination: /share.html
       - type: rewrite
         source: /*
         destination: /studio.html

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Shared quotation · YatraDham</title>
+  <style>
+    :root{color-scheme:light;--wine:#721c45;--ink:#30232a;--muted:#70636a;--line:#e8dfe4;--paper:#fff}
+    *{box-sizing:border-box}body{margin:0;background:#f6f2f4;color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+    main{max-width:900px;margin:28px auto;padding:28px;background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px #30232a12}
+    h1,h2,h3{color:var(--wine);line-height:1.25}h1{margin:.2em 0 .15em;font-size:clamp(1.6rem,4vw,2.3rem)}h2{margin-top:1.6em;border-bottom:1px solid var(--line);padding-bottom:.35em;font-size:1.25rem}h3{margin-top:1.2em;font-size:1.05rem}
+    .eyebrow,.muted{color:var(--muted)}.eyebrow{font-size:.85rem;text-transform:uppercase;letter-spacing:.08em}.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 22px;margin:22px 0}.meta div{padding:9px 0;border-bottom:1px solid var(--line)}.meta b{display:block;color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}
+    table{border-collapse:collapse;width:100%;margin:10px 0 18px}th,td{border:1px solid var(--line);padding:9px;text-align:left;vertical-align:top}th{background:#f7edf2;color:var(--wine)}.total{font-weight:700;color:var(--wine);font-size:1.12rem}.notice{margin:0 0 18px;padding:12px 14px;background:#fff8e7;border:1px solid #eddaa0;border-radius:10px;color:#614c13}.error{padding:22px;border:1px solid #e2b5b5;background:#fff2f2;color:#7b1e1e;border-radius:10px}.loading{color:var(--muted)}ul{padding-left:22px}.actions{margin-top:24px;display:flex;gap:10px;flex-wrap:wrap}.btn{border:0;border-radius:8px;padding:10px 14px;background:var(--wine);color:#fff;font:inherit;cursor:pointer}.btn.secondary{background:#f2e8ed;color:var(--wine)}
+    @media(max-width:600px){main{margin:0;padding:20px 16px;border-radius:0;min-height:100vh}.meta{grid-template-columns:1fr 1fr}}
+    @media print{body{background:#fff}main{max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none}.actions{display:none}h2{break-after:avoid}tr,.day{break-inside:avoid}}
+  </style>
+</head>
+<body>
+  <main id="app"><p class="loading">Loading shared quotation…</p></main>
+  <script>
+    const root=document.getElementById('app');
+    const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    const list=value=>Array.isArray(value)?value:[];
+    const money=value=>(Number(value)||0).toLocaleString('en-IN');
+    const paragraphList=value=>String(value??'').split(/\r?\n/).filter(line=>line.trim()).map(line=>`<li>${esc(line.trim())}</li>`).join('');
+    const section=(title,value)=>String(value??'').trim()?`<section><h2>${title}</h2><ul>${paragraphList(value)}</ul></section>`:'';
+    const calculation=d=>{
+      const base=(Number(d.pp)||0)*(Number(d.pax)||0);
+      const serviceTotal=list(d.svc).reduce((sum,item)=>sum+(Number(item?.a)||0),0);
+      const discount=Number(d.disc)||0;
+      const net=Math.max(0,base+serviceTotal-discount);
+      const gst=Math.floor(net*(Number(d.gst)||0)/100+0.5);
+      const tcs=Math.floor((net+gst)*(Number(d.tcs)||0)/100+0.5);
+      return {base,serviceTotal,discount,net,gst,tcs,total:Math.floor(net+gst+tcs+0.5)};
+    };
+    const render=d=>{
+      const calc=calculation(d);
+      const days=list(d.days).map((day,index)=>`<article class="day"><h3>Day ${index+1}${day?.t?` — ${esc(day.t)}`:''}</h3><ul>${paragraphList(day?.a)}</ul>${day?.o?`<p><b>Overnight:</b> ${esc(day.o)}</p>`:''}${day?.n?`<p class="muted">${esc(day.n)}</p>`:''}</article>`).join('');
+      const stays=list(d.stays).map(stay=>`<tr><td>${esc(stay?.loc)}</td><td>${esc(stay?.h)}</td><td>${esc(stay?.room)}</td><td>${esc(stay?.nights)}</td></tr>`).join('');
+      const services=list(d.svc).filter(x=>x&&Number(x.a)).map(x=>`<tr><td>${esc(x.n||'Additional service')}</td><td>Rs. ${money(x.a)}</td></tr>`).join('');
+      const travel=d.start?`${esc(d.start)}${d.end?` to ${esc(d.end)}`:''}`:'Not specified';
+      return `<p class="eyebrow">YatraDham · Shared quotation</p><h1>${esc(d.pkg||'Quotation')}</h1><p class="muted">${esc(d.type)} · ${esc(d.no)}</p>
+        <div class="notice">Read-only snapshot. Anyone with this link can view it until it expires. Customer contact and bank details are not shown. The quote’s Additional notes and Payment policy are included as customer-facing text; the quote owner should review them before sharing.</div>
+        <div class="meta"><div><b>Customer</b>${esc(d.cust||'—')}</div><div><b>Travel dates</b>${travel}</div><div><b>Quote valid until</b>${esc(d.valid||'Not specified')}</div><div><b>Travelers</b>${esc(d.pax||'—')}</div><div><b>Route</b>${esc(d.route||'—')}</div><div><b>Duration</b>${esc(d.dur||'—')}</div></div>
+        <section><h2>Itinerary</h2>${days||'<p class="muted">No itinerary provided.</p>'}</section>
+        <section><h2>Stay details</h2><table><thead><tr><th>Location</th><th>Hotel option</th><th>Room</th><th>Nights</th></tr></thead><tbody>${stays||'<tr><td colspan="4">Not specified</td></tr>'}</tbody></table></section>
+        <section><h2>Price</h2><table><tbody><tr><td>Cost per person${d.ppNote?` · ${esc(d.ppNote)}`:''}</td><td>Rs. ${money(d.pp)}</td></tr><tr><td>Travelers</td><td>${esc(d.pax||0)}</td></tr><tr><td>Package subtotal</td><td>Rs. ${money(calc.base)}</td></tr>${services}${calc.discount>0?`<tr><td>Discount</td><td>− Rs. ${money(calc.discount)}</td></tr>`:''}<tr><td>Taxable amount</td><td>Rs. ${money(calc.net)}</td></tr><tr><td>GST (${money(d.gst)}%)</td><td>Rs. ${money(calc.gst)}</td></tr>${Number(d.tcs)>0?`<tr><td>TCS (${money(d.tcs)}%)</td><td>Rs. ${money(calc.tcs)}</td></tr>`:''}<tr class="total"><td>Estimated payable amount</td><td>Rs. ${money(calc.total)}</td></tr></tbody></table></section>
+        ${section('Inclusions',d.inc)}${section('Exclusions',d.exc)}${section('Additional services',d.extraServices)}${section('Cancellation policy',d.can)}${section('Additional notes',d.notes)}${section('Payment policy',d.pay)}
+        <p class="muted">Rates and availability are subject to confirmation at the time of booking.</p><div class="actions"><button class="btn" onclick="window.print()">Print / Save PDF</button><button class="btn secondary" onclick="navigator.clipboard?.writeText(location.href)">Copy link</button></div>`;
+    };
+    (async()=>{
+      try{
+        const token=location.pathname.split('/').filter(Boolean).pop()||'';
+        if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new Error('This share link is invalid or expired.');
+        const {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY}=await import('/studio-config.js');
+        const response=await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_share`,{
+          method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','apikey':SUPABASE_PUBLISHABLE_KEY,'Authorization':`Bearer ${SUPABASE_PUBLISHABLE_KEY}`},
+          body:JSON.stringify({_token:token})
+        });
+        if(!response.ok)throw new Error('This share link is invalid, expired, or temporarily unavailable.');
+        const data=await response.json();
+        if(!data||typeof data!=='object')throw new Error('This share link is invalid or expired.');
+        root.innerHTML=render(data);
+      }catch(error){root.innerHTML=`<div class="error"><h1>Quotation unavailable</h1><p>${esc(error?.message||'This share link is invalid, expired, or temporarily unavailable.')}</p></div>`}
+    })();
+  </script>
+</body>
+</html>
