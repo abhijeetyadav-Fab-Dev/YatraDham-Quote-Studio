@@ -23,4 +23,9 @@ describe('instant travel spelling corrections', () => {
     expect(localFix('Maharashrta 3 Jyotirlinga: Trimbakeswar, Bhimashnkar, Grishneswar')).toBe('Maharashtra 3 Jyotirlinga: Trimbakeshwar, Bhimashankar, Grishneshwar');
     expect(localFix('Arrival, Morning Breakfast, Refreshment, Station, Package')).toBe('Arrival, Morning Breakfast, Refreshment, Station, Package');
   });
+  it('corrects omission, transposition, doubling, phonetic, merged, and repeated-word typos', () => {
+    expect(localFix('Gjuarat and Hamdeabad hotell packge')).toBe('Gujarat and Ahmedabad hotel package');
+    expect(localFix('Sightseeng enroute with the the driver perperson')).toBe('Sightseeing en route with the driver per person');
+    expect(localFix('Conferm quotaton for 4 passangers on 12/12/2026!')).toBe('Confirm quotation for 4 passengers on 12/12/2026!');
+  });
 });

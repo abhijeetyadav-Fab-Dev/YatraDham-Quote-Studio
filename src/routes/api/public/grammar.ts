@@ -41,7 +41,21 @@ export const Route = createFileRoute("/api/public/grammar")({
                 max_tokens: Math.min(2500, Math.ceil(text.length / 2) + 150),
                 reasoning: { enabled: false },
                 messages: [
-                  { role: "system", content: "You proofread travel quotations (often Indian destinations). Correct grammar and spelling, including misspelled place names, cities and landmarks (e.g. Ahamedabad -> Ahmedabad). Keep separators, punctuation style, line breaks, every number, currency, date and factual meaning exactly. Return only the corrected text, with no explanation." },
+                  {
+                    role: "system",
+                    content: [
+                      "You are an expert proofreader for travel quotations and itineraries (especially Indian destinations and pilgrimage tours).",
+                      "Fix ALL types of typos and grammar errors:",
+                      "1. Omitted letters (e.g. Guarat -> Gujarat, Amedabad -> Ahmedabad, breakfst -> breakfast).",
+                      "2. Transposed/swapped letters (e.g. Maharashrta -> Maharashtra, teh -> the, recieve -> receive).",
+                      "3. Extra or doubled letters (e.g. Ahamedabad -> Ahmedabad, manalli -> Manali, hotell -> hotel).",
+                      "4. Keyboard/adjacent-key & phonetic substitutions (e.g. Sirdi -> Shirdi, Porbander -> Porbandar, vehical -> vehicle, accomodation -> accommodation).",
+                      "5. Split, merged, or hyphenation errors (e.g. sight seeing -> sightseeing, enroute -> en route, check in -> check-in, betdwarka -> Bet Dwarka).",
+                      "6. Wrong-word / homophone confusions in context (e.g. complementary -> complimentary, there/their, its/it's, form -> from, weather/whether) and accidental repeated words (e.g. the the -> the).",
+                      "7. Capitalization of proper nouns, cities, temples, and landmarks, plus punctuation spacing.",
+                      "STRICT RULES: Preserve separators (|, /, -, –), bullet formatting, line breaks, every number, currency, date, time, email, URL, and factual meaning exactly. Do not add new facts. Return ONLY the corrected text, with no explanation.",
+                    ].join(" "),
+                  },
                   { role: "user", content: text },
                 ],
               }),
