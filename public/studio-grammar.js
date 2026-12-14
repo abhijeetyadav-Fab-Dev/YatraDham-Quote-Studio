@@ -467,5 +467,93 @@ export const localFix = t => {
   for (const [re, rep] of PHRASES) {
     out = out.replace(re, rep);
   }
+  // Punctuation, spacing, article & sentence-case hygiene (safe for titles, dates, numbers, URLs, emails)
+  out = out
+    .replace(/,{2,}/g, ',')
+    .replace(/([!?])\1+/g, '$1')
+    .replace(/,\s*\./g, '.')
+    .replace(/\.\s*,/g, '.')
+    .replace(/([A-Za-z]),([A-Za-z])/g, '$1, $2')
+    .replace(/\b([A-Za-z]{2,})\.([A-Za-z]{2,})\b/g, (m, a, b) =>
+      b === b.toLowerCase() && /^(com|org|in|net|co|edu|gov|html|pdf|js|ts|io|app|dev)$/.test(b)
+        ? m
+        : `${a}. ${b[0].toUpperCase()}${b.slice(1)}`
+    )
+    .replace(/([.!?][ \t]+)([a-z])/g, (_, p, c) => p + c.toUpperCase())
+    .replace(/\b(i)\b(?=[ \t]|['’]|$)/g, 'I')
+    .replace(
+      /\b(a)\s+(early|evening|afternoon|airport|ac|hour|honest|island|itinerary|excursion|included|overnight)\b/gi,
+      (_, a, w) => (a[0] === 'A' ? 'An ' : 'an ') + w
+    )
+    .replace(
+      /\b(an)\s+(hotel|house|hall|hill|holiday|historic|heritage|highway|hospital|unit|university|useful|unique)\b/gi,
+      (_, a, w) => (a[0] === 'A' ? 'A ' : 'a ') + w
+    );
   return out;
 };
+
+const LT_SKIP_RE = /^(MORFOLOGIK_RULE_|HUNSPELL_RULE)/;
+const LT_KEEP_WORD = new Set([
+  ...CANON_SET,
+  ...SAFE_WORDS,
+  'stepwell', 'darshan', 'aarti', 'arti', 'puja', 'prasad', 'mandir', 'tirth',
+  'kund', 'sarovar', 'parikrama', 'bhavan', 'dharamshala', 'yatra', 'dham',
+  'ghat', 'setu', 'ashram', 'jyotirlinga', 'saurashtra', 'kutch', 'kachchh',
+  'kevadia', 'modhera', 'patan', 'adalaj', 'palitana', 'dakor', 'pavagadh',
+  'champaner', 'mandvi', 'girnar', 'shirdi', 'nashik', 'shingnapur'
+]);
+
+export function applyLanguageTool(text, matches) {
+  if (typeof text !== 'string' || !Array.isArray(matches) || !matches.length) return text;
+  const sorted = [...matches].sort((a, b) => b.offset - a.offset);
+  let out = text;
+  let lastStart = out.length + 1;
+  for (const m of sorted) {
+    const off = m?.offset;
+    const len = m?.length;
+    const rep = m?.replacements?.[0]?.value;
+    if (!Number.isInteger(off) || !Number.isInteger(len) || typeof rep !== 'string') continue;
+    if (off < 0 || off + len > lastStart || off + len > out.length) continue;
+    const orig = out.slice(off, off + len);
+    const ruleId = String(m?.rule?.id || '');
+    // Do not let generic English dictionaries overwrite capitalized Indian proper nouns or known travel terms.
+    if (LT_SKIP_RE.test(ruleId)) {
+      if ((orig && orig[0] === orig[0].toUpperCase() && orig[0] !== orig[0].toLowerCase()) || LT_KEEP_WORD.has(orig.toLowerCase())) {
+        continue;
+      }
+    }
+    out = out.slice(0, off) + rep + out.slice(off + len);
+    lastStart = off;
+  }
+  return localFix(out);
+}
+
+export async function checkWithLanguageTool(text, opts = {}) {
+  if (typeof text !== 'string' || text.length < 3 || text.length > 4000) return null;
+  const endpoint = opts.url || 'https://api.languagetool.org/v2/check';
+  const params = new URLSearchParams({
+    text,
+    language: opts.language || 'en-GB',
+    enabledOnly: 'false'
+  });
+  if (opts.apiKey) params.set('apiKey', opts.apiKey);
+  if (opts.username) params.set('username', opts.username);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 4500);
+  try {
+    const r = await fetch(endpoint, {
+      method: 'POST',
+      signal: ctl.signal,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString()
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    const corrected = applyLanguageTool(text, data?.matches || []);
+    return { corrected, matches: data?.matches || [] };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

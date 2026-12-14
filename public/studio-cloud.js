@@ -252,7 +252,7 @@
    break;
   }
   case 'share':{if(typeof window.ydRequireReady!=='function'||!window.ydRequireReady('creating a customer share link'))return;if(!versions[D.id])return alert('Save or load this document in the cloud first. The share uses the last cloud version.');if(!confirm('Create a link to the last saved quote snapshot? Anyone with the link can view it for seven days. It includes the Additional notes and Payment policy fields as customer-facing text. Review those fields before sharing. Customer contact and bank details are excluded.'))return;const r=await rpc('create_share',{_id:D.id});prompt('Copy this private link. It is shown only now:',location.origin+r.path);break}
-  case 'ai':{const text=prompt('Enter text to correct:');if(!text)return;let sug=null;try{const r=await api('/api/public/grammar',{text});if(typeof r?.suggestion==='string'&&r.suggestion.trim())sug=r.suggestion.trim()}catch(e){console.warn('AI grammar API error:',e)}if(!sug)sug=localFix(text);prompt('Review and copy the suggestion. It has not been applied:',sug);break}
+  case 'ai':{const text=prompt('Enter text to correct:');if(!text)return;let sug=localFix(text);if(me){try{const r=await api('/api/public/grammar',{text:sug});if(typeof r?.suggestion==='string'&&r.suggestion.trim())sug=r.suggestion.trim()}catch(e){console.warn('AI grammar API error:',e)}}if(sug===localFix(text)){const lt=await checkWithLanguageTool(sug);if(lt?.corrected)sug=lt.corrected}prompt('Review and copy the suggestion. It has not been applied:',sug);break}
   case 'email':{if(typeof window.ydRequireReady!=='function'||!window.ydRequireReady('sending an email'))return;const to=String(prompt('Recipient email:',D.email||'')||'').trim();if(!to)return;if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw Error('Enter a valid recipient email address.');const body=prompt('Review the summary to send (no PDF is attached):',summary());if(!body)return;if(!confirm('Send this summary to '+to+'? No PDF is attached.'))return;try{await api('/api/public/email',{to,subject:`${D.type} ${D.no} – ${D.pkg}`,body});toast('Email sent to provider.')}catch(e){tell('Email service unavailable: '+(e.message||e))}break}
   case 'user':{mode='createuser';render();break}
   case 'grant':{mode='grantrole';render();break}
@@ -271,8 +271,8 @@
  tog.onclick=()=>{gmode=(gmode+1)%3;auto=gmode>0;localStorage.setItem('yd-auto-grammar2',String(gmode));paintTog();toast(['Auto grammar off.','Suggest mode: corrections are shown when you leave a box.','Auto-fix mode: corrections are applied automatically when you leave a box (Undo available).'][gmode])};
  paintTog();
 
- /* Instant local spelling fixes (no AI, no wait). */
- const {localFix}=await import('/studio-grammar.js?v=typo_all2');
+ /* Instant local spelling fixes (no AI, no wait) + LanguageTool enterprise grammar. */
+ const {localFix,checkWithLanguageTool}=await import('/studio-grammar.js?v=enterprise1');
  window.ydLocalFix=localFix;
  document.addEventListener('focusout',async ev=>{
   const el=ev.target;const ce=el instanceof HTMLElement&&el.isContentEditable&&(el.dataset.e||el.dataset.el)&&!el.dataset.n;
@@ -286,22 +286,28 @@
   const makeBox=()=>{const target=el.isConnected?el:(document.querySelector(`#sheet [data-e="${CSS.escape(key)}"]`)||document.querySelector(`#pane [data-p="${CSS.escape(key)}"]`)||el);const rc=target.getBoundingClientRect();const b=document.createElement('div');b.className='ag-box';b.style.cssText=`position:fixed;z-index:9999;left:${Math.max(8,rc.left)}px;top:${Math.max(8,Math.min(innerHeight-140,rc.bottom+4))}px;max-width:${Math.max(260,rc.width)}px;color:#222;box-shadow:0 4px 14px rgba(0,0,0,.2);padding:8px;border:1px solid #c9a227;background:#fff8e1;border-radius:7px;font:13px system-ui;white-space:pre-wrap`;document.body.append(b);return b};
   const lf=localFix(text);const spellingChanged=lf!==text;
   if(spellingChanged){write(lf);checked.set(el,lf);text=lf}
-  const aiOk=auto&&!!me;
-  if(!aiOk||text.length<8){
+  if(!auto||text.length<8){
    if(spellingChanged){const box=makeBox();box.textContent='✓ Corrected: '+text;setTimeout(()=>box.remove(),2500)}
    return;
   }
   const box=makeBox();box.textContent=(spellingChanged?'✓ Corrected: '+text+' · ':'')+'Checking grammar…';
   let suggestion=null;
-  try{
-   if(cache.has(text)){
-    suggestion=cache.get(text);
-   }else{
-    const r=await api('/api/public/grammar',{text});
-    if(typeof r?.suggestion==='string'&&r.suggestion.trim()){suggestion=r.suggestion.trim();cache.set(text,suggestion)}
+  if(cache.has(text)){
+   suggestion=cache.get(text);
+  }else{
+   if(me){
+    try{
+     const r=await api('/api/public/grammar',{text});
+     if(typeof r?.suggestion==='string'&&r.suggestion.trim()){suggestion=r.suggestion.trim()}
+    }catch(apiErr){
+     console.info('Server AI grammar unavailable, using LanguageTool:',apiErr?.message||apiErr);
+    }
    }
-  }catch(apiErr){
-   console.info('Server AI grammar unavailable, using local rules:',apiErr?.message||apiErr);
+   if(!suggestion){
+    const lt=await checkWithLanguageTool(text);
+    if(lt?.corrected&&lt.corrected.trim()){suggestion=lt.corrected.trim()}
+   }
+   if(suggestion)cache.set(text,suggestion);
   }
   try{
    if(D.id!==documentId||currentText()!==text||!auto){box.remove();return}

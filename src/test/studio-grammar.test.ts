@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localFix } from '../../public/studio-grammar.js';
+import { applyLanguageTool, localFix } from '../../public/studio-grammar.js';
 
 describe('instant travel spelling corrections', () => {
   it('corrects Guarat to Gujarat in package titles', () => {
@@ -48,5 +48,17 @@ describe('instant travel spelling corrections', () => {
       'Return to the hotel.',
     ].join('\n');
     expect(localFix(input)).toBe(expected);
+  });
+  it('fixes comma/full-stop spacing, sentence capitalization, and a/an without breaking URLs or dates', () => {
+    expect(localFix('Arrive in Dwarka ,drive to hotel.visit temple..')).toBe('Arrive in Dwarka, drive to hotel. Visit temple..');
+    expect(localFix('Enjoy a early breakfast at an hotel. Visit yatradham.org on 12.12.2026.')).toBe('Enjoy an early breakfast at a hotel. Visit yatradham.org on 12.12.2026.');
+  });
+  it('applies LanguageTool grammar/punctuation matches while protecting Indian proper nouns', () => {
+    const text = 'Visit Dwarkadhish Temple,drive to hotel';
+    const out = applyLanguageTool(text, [
+      { offset: 6, length: 11, rule: { id: 'MORFOLOGIK_RULE_EN_GB' }, replacements: [{ value: 'Dwarfish' }] },
+      { offset: 24, length: 6, rule: { id: 'COMMA_PARENTHESIS_WHITESPACE' }, replacements: [{ value: ', drive' }] },
+    ]);
+    expect(out).toBe('Visit Dwarkadhish Temple, drive to hotel');
   });
 });
