@@ -272,7 +272,7 @@
  paintTog();
 
  /* Instant local spelling fixes (no AI, no wait) + LanguageTool enterprise grammar. */
- const {localFix,checkWithLanguageTool}=await import('/studio-grammar.js?v=enterprise1');
+ const {localFix,checkWithLanguageTool}=await import('/studio-grammar.js?v=enterprise2');
  window.ydLocalFix=localFix;
  document.addEventListener('focusout',async ev=>{
   const el=ev.target;const ce=el instanceof HTMLElement&&el.isContentEditable&&(el.dataset.e||el.dataset.el)&&!el.dataset.n;

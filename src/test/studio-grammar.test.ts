@@ -61,4 +61,15 @@ describe('instant travel spelling corrections', () => {
     ]);
     expect(out).toBe('Visit Dwarkadhish Temple, drive to hotel');
   });
+  it('corrects context-phrase typos like de date -> due date, form -> from, and you booking -> your booking', () => {
+    const input = [
+      'A 50% deposit of the total package cost is required at the time of booking to confirm your trip.',
+      'The remaining 50% must be paid at least 1 day before the trip starts.',
+      'We accept payments by bank transfer, credit or debit card, UPI or other secure payment methods.',
+      'Failure to pay: if any instalment is not received by the de date, the booking may be cancelled and any amount paid may be forfeited.',
+    ].join('\n');
+    const expected = input.replace('by the de date', 'by the due date');
+    expect(localFix(input)).toBe(expected);
+    expect(localFix('Drive form Ahmedabad for you booking; payment must be pay on time.')).toBe('Drive from Ahmedabad for your booking; payment must be paid on time.');
+  });
 });
